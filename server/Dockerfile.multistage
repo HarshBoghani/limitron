@@ -1,0 +1,57 @@
+# Build Stage
+FROM debian:bookworm-slim AS builder
+
+# Set non-interactive frontend for package installations
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    g++ \
+    git \
+    curl \
+    zip \
+    unzip \
+    tar \
+    pkg-config \
+    ca-certificates \
+    linux-libc-dev \
+    cmake && \
+    rm -rf /var/lib/apt/lists/*
+
+# Clone vcpkg (shallow clone to save space) and install dependencies
+RUN git clone --depth 1 https://github.com/microsoft/vcpkg.git /opt/vcpkg && \
+    /opt/vcpkg/bootstrap-vcpkg.sh && \
+    /opt/vcpkg/vcpkg install grpc protobuf redis-plus-plus
+
+# Set environment variable for the vcpkg toolchain file
+ENV VCPKG_TOOLCHAIN_FILE=/opt/vcpkg/scripts/buildsystems/vcpkg.cmake
+
+# Copy source code and build the application in Release mode
+WORKDIR /app
+COPY . .
+RUN cmake -S . -B build \
+    -DCMAKE_TOOLCHAIN_FILE=${VCPKG_TOOLCHAIN_FILE} \
+    -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build build
+
+
+# Final Stage: Create the minimal runtime image
+
+FROM debian:bookworm-slim
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates && \
+    rm -rf /var/lib/apt/lists/*
+
+
+WORKDIR /app
+COPY --from=builder /app/build/rate_limiter_server .
+
+COPY --from=builder /opt/vcpkg/installed/x64-linux/lib/lib*.so* /usr/local/lib/
+
+COPY --from=builder /app/lua/token_bucket.lua ./lua/token_bucket.lua
+
+# Update the dynamic linker's cache to find the new shared libraries
+RUN ldconfig
+
+CMD ["./rate_limiter_server"]

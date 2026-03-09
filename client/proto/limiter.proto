@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package ratelimiter;
+
+service RateLimiterService {
+    // A remote procedure call (RPC) that checks if a request is allowed.
+    rpc IsAllowed(Request) returns (Response);
+}
+
+message Request {
+    // The "= 1" is the field number, not a value assignment.
+    string key = 1;
+}
+
+message Response {
+    bool allowed = 1;
+}
